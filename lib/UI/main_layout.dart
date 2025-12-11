@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:applamdep/UI/Main/Home.dart';
 import 'package:applamdep/UI/profile/profile_screen.dart';
 import 'package:applamdep/UI/collection/collection_screen.dart';
+import 'package:applamdep/UI/ar/home.dart';
+import 'package:applamdep/UI/chatbot/home.dart';
 
 class MainLayout extends StatefulWidget {
   const MainLayout({Key? key}) : super(key: key);
@@ -31,24 +33,52 @@ class _MainLayoutState extends State<MainLayout> {
       ),
 
       // ---------------- FLOATING AI BUTTON ----------------
-      floatingActionButton: Container(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.pinkAccent.withOpacity(0.4),
-              blurRadius: 18,
-              spreadRadius: 2,
-            )
-          ],
-        ),
-        child: FloatingActionButton(
-          elevation: 0,
-          backgroundColor: const Color(0xFFF25278),
+      floatingActionButton: PopupMenuButton<String>(
+        offset: const Offset(0, -120),
+        onSelected: (String value) {
+          if (value == 'ar') {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const ArNailTryOnPage()),
+            );
+          } else if (value == 'message') {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const ChatBotPage()),
+            );
+          }
+        },
+        itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+          const PopupMenuItem<String>(
+            value: 'ar',
+            child: ListTile(
+              leading: Icon(Icons.camera_alt),
+              title: Text('AR'),
+            ),
+          ),
+          const PopupMenuItem<String>(
+            value: 'message',
+            child: ListTile(
+              leading: Icon(Icons.message),
+              title: Text('Tin nhắn'),
+            ),
+          ),
+        ],
+        child: Container(
+          width: 56.0,
+          height: 56.0,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF25278),
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.pinkAccent.withOpacity(0.4),
+                blurRadius: 18,
+                spreadRadius: 2,
+              )
+            ],
+          ),
           child: const Icon(Icons.auto_awesome, size: 28, color: Colors.white),
-          onPressed: () {
-            // TODO: AI assistant action
-          },
         ),
       ),
 
