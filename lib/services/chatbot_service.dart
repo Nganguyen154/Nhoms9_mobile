@@ -1,37 +1,48 @@
 import 'dart:convert';
+import 'dart:developer'; // Để in log lỗi
 import 'package:http/http.dart' as http;
 
 class ChatbotService {
-  static const String apiKey = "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"; // 🔥 THAY API KEY
-
-  static const String endpoint = "https://openrouter.ai/api/v1/chat/completions";
+  // 1. Dán API Key của bạn vào đây
+  static const String apiKey = "AIzaSyCln088hs9KVsUP1xIZfDEnM3TampeS6X4";
 
   static Future<String> sendMessage(String message) async {
+    // 2. Dùng Model Gemini 2.0 Flash (Bản Experimental mới nhất)
+    // Lưu ý: Tên đúng của nó là "gemini-2.0-flash-exp"
+    final String url =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp:generateContent?key=$apiKey";
+
     try {
       final response = await http.post(
-        Uri.parse(endpoint),
+        Uri.parse(url),
         headers: {
           "Content-Type": "application/json",
-          "Authorization": "Bearer $apiKey",
-          "HTTP-Referer": "https://your-app.com",
-          "X-Title": "Applamdep Chatbot"
         },
         body: jsonEncode({
-          "model": "deepseek/deepseek-chat",  // Model FREE & mạnh
-          "messages": [
-            {"role": "user", "content": message}
-          ],
-          "temperature": 0.7
+          "contents": [
+            {
+              "parts": [
+                {"text": message}
+              ]
+            }
+          ]
         }),
       );
 
+      // In log để kiểm tra nếu có lỗi
+      log("Status: ${response.statusCode}");
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-
-        return data["choices"][0]["message"]["content"] ??
-            "AI không phản hồi.";
+        return data["candidates"][0]["content"]["parts"][0]["text"] ?? "AI đang suy nghĩ...";
       } else {
-        return "API Error ${response.statusCode}: ${response.body}";
+        log("Lỗi Body: ${response.body}");
+
+        // Nếu bản 2.0 bị lỗi (do chưa ổn định), hãy gợi ý người dùng về bản 1.5
+        if (response.statusCode == 404) {
+          return "Lỗi: Không tìm thấy model 2.0. Bạn hãy thử đổi lại thành 'gemini-1.5-flash' trong code nhé.";
+        }
+        return "Lỗi API (${response.statusCode}): Vui lòng kiểm tra lại Key.";
       }
     } catch (e) {
       return "Lỗi kết nối: $e";

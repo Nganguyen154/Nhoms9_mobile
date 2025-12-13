@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 class CollectionScreen extends StatefulWidget {
@@ -9,30 +10,10 @@ class CollectionScreen extends StatefulWidget {
 
 class _CollectionScreenState extends State<CollectionScreen> {
   int currentBanner = 0;
-
-  final List<Map<String, String>> banners = [
-    {
-      "title": "Daily",
-      "subtitle": "Honey Salon",
-      "desc":
-      "A set of nails with suitable colors will definitely bring you great experiences in the summer.",
-      "image": "assets/images/banner1.png"
-    },
-    {
-      "title": "Summer",
-      "subtitle": "Honey Salon",
-      "desc":
-      "A set of nails with suitable colors will definitely bring you great experiences in the summer.",
-      "image": "assets/images/banner2.png"
-    },
-    {
-      "title": "Special",
-      "subtitle": "Honey Salon",
-      "desc": "Unique designs for all seasons.",
-      "image": "assets/images/banner3.png"
-    },
-  ];
-
+  late Stream<QuerySnapshot> _bannersStream;
+  late Stream<QuerySnapshot> _nailsStream;
+  late PageController _bannerPageController;
+  late Future<Map<String, String>> _storesFuture;
 
   final List<String> categories = [
     "Basic",
@@ -42,40 +23,75 @@ class _CollectionScreenState extends State<CollectionScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _bannersStream =
+        FirebaseFirestore.instance.collection('banners').snapshots();
+    _nailsStream = FirebaseFirestore.instance.collection('nails').snapshots();
+    _bannerPageController = PageController(viewportFraction: 0.84);
+    _storesFuture = _loadStores();
+  }
+
+  Future<Map<String, String>> _loadStores() async {
+    final snapshot =
+        await FirebaseFirestore.instance.collection('stores').get();
+    final storesMap = <String, String>{};
+    for (var doc in snapshot.docs) {
+      storesMap[doc.id] = (doc.data()['name'] as String? ?? 'Unknown Store');
+    }
+    return storesMap;
+  }
+
+  @override
+  void dispose() {
+    _bannerPageController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F5),
-      body: Stack(
-        children: [
-          SafeArea(
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  _buildHeader(),
-                  const SizedBox(height: 10),
+      body: FutureBuilder<Map<String, String>>(
+          future: _storesFuture,
+          builder: (context, storeSnapshot) {
+            if (storeSnapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
 
-                  _buildBannerSlider(),
-                  const SizedBox(height: 12),
+            if (storeSnapshot.hasError) {
+              return const Center(child: Text('Failed to load store data.'));
+            }
 
-                  _buildSliderIndicator(),
-                  const SizedBox(height: 20),
+            if (!storeSnapshot.hasData || storeSnapshot.data!.isEmpty) {
+              return const Center(child: Text('No stores found.'));
+            }
 
-                  _buildSearchBox(),
-                  const SizedBox(height: 16),
+            final storesMap = storeSnapshot.data!;
 
-                  _buildCategories(),
-                  const SizedBox(height: 20),
-
-                  _buildNailGrid(),
-                  const SizedBox(height: 120),
-                ],
-              ),
-            ),
-          ),
-
-          _buildFloatingButton(),
-        ],
-      ),
+            return Stack(
+              children: [
+                SafeArea(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        _buildHeader(),
+                        const SizedBox(height: 10),
+                        _buildBannersFromFirestore(),
+                        const SizedBox(height: 20),
+                        _buildSearchBox(),
+                        const SizedBox(height: 16),
+                        _buildCategories(),
+                        const SizedBox(height: 20),
+                        _buildNailGrid(storesMap),
+                        const SizedBox(height: 120),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }),
     );
   }
 
@@ -103,26 +119,81 @@ class _CollectionScreenState extends State<CollectionScreen> {
     );
   }
 
-  // BANNER SLIDER
-  Widget _buildBannerSlider() {
-    return SizedBox(
-      height: 170,
-      child: PageView.builder(
-        itemCount: banners.length,
-        controller: PageController(viewportFraction: 0.84),
-        onPageChanged: (index) {
-          setState(() => currentBanner = index);
-        },
-        itemBuilder: (context, index) {
-          final item = banners[index];
-          return _buildSingleBanner(
-            title: item['title']!,
-            subtitle: item['subtitle']!,
-            desc: item['desc']!,
-            img: item['image']!,
+  // BANNER FROM FIRESTORE
+  Widget _buildBannersFromFirestore() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: _bannersStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const SizedBox(
+            height: 190,
+            child: Center(child: Text('Something went wrong')),
           );
-        },
-      ),
+        }
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox(
+            height: 190,
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return const SizedBox(
+              height: 190, child: Center(child: Text('No banners found.')));
+        }
+
+        final bannerDocs = snapshot.data!.docs;
+
+        return Column(
+          children: [
+            SizedBox(
+              height: 170,
+              child: PageView.builder(
+                itemCount: bannerDocs.length,
+                controller: _bannerPageController,
+                onPageChanged: (index) {
+                  setState(() => currentBanner = index);
+                },
+                itemBuilder: (context, index) {
+                  final data =
+                      bannerDocs[index].data() as Map<String, dynamic>;
+                  final title = data['title'] as String? ?? 'No Title';
+                  final subtitle =
+                      data['subtitle'] as String? ?? 'No Subtitle';
+                  final desc = data['desc'] as String? ?? 'No Description';
+                  final img = data['image_url']
+                      as String? ?? ''; // Assuming image_url in Firestore
+
+                  return _buildSingleBanner(
+                    title: title,
+                    subtitle: subtitle,
+                    desc: desc,
+                    img: img,
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(
+                bannerDocs.length,
+                (index) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  width: currentBanner == index ? 28 : 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: currentBanner == index
+                        ? const Color(0xFFF25278)
+                        : const Color(0xFFE0E2E5),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -187,28 +258,6 @@ class _CollectionScreenState extends State<CollectionScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  // SLIDER INDICATOR
-  Widget _buildSliderIndicator() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: List.generate(
-        banners.length,
-            (index) => AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-          width: currentBanner == index ? 28 : 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: currentBanner == index
-                ? const Color(0xFFF25278)
-                : const Color(0xFFE0E2E5),
-            borderRadius: BorderRadius.circular(20),
-          ),
-        ),
       ),
     );
   }
@@ -289,53 +338,51 @@ class _CollectionScreenState extends State<CollectionScreen> {
   }
 
   // GRID NAIL ITEMS
-  Widget _buildNailGrid() {
-    final List<Map<String, String>> items = [
-      {
-        "title": "Summer",
-        "subtitle": "Honey Salon",
-        "likes": "1,9k",
-        "image": "assets/images/nail1.png"
-      },
-      {
-        "title": "Nail Polish",
-        "subtitle": "Honey Salon",
-        "likes": "1,9k",
-        "image": "assets/images/nail2.png"
-      },
-      {
-        "title": "Healthy Nail",
-        "subtitle": "Honey Salon",
-        "likes": "1,9k",
-        "image": "assets/images/nail3.png"
-      },
-      {
-        "title": "Summer",
-        "subtitle": "Honey Salon",
-        "likes": "1,9k",
-        "image": "assets/images/nail4.png"
-      },
-    ];
-
+  Widget _buildNailGrid(Map<String, String> storesMap) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: items.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 0.78,
-        ),
-        itemBuilder: (context, index) {
-          final item = items[index];
-          return _buildNailCard(
-            title: item["title"]!,
-            subtitle: item["subtitle"]!,
-            likes: item["likes"]!,
-            img: item["image"]!,
+      child: StreamBuilder<QuerySnapshot>(
+        stream: _nailsStream,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Center(child: Text('Something went wrong'));
+          }
+
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const SizedBox.shrink();
+          }
+
+          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+            return const Center(child: Text('No nails found.'));
+          }
+
+          return GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: snapshot.data!.docs.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.72,
+            ),
+            itemBuilder: (context, index) {
+              final doc = snapshot.data!.docs[index];
+              final data = doc.data() as Map<String, dynamic>;
+
+              final title = data['name'] as String? ?? 'No Name';
+              final likes = (data['likes'] as num? ?? 0).toString();
+              final img = data['img_url'] as String? ?? '';
+              final storeId = data['store_id'] as String? ?? '';
+
+              return _buildNailCard(
+                title: title,
+                storeId: storeId,
+                likes: likes,
+                img: img,
+                storesMap: storesMap,
+              );
+            },
           );
         },
       ),
@@ -344,107 +391,111 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
   Widget _buildNailCard({
     required String title,
-    required String subtitle,
+    required String storeId,
     required String likes,
     required String img,
+    required Map<String, String> storesMap,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF6F6F7),
+    final storeName = storesMap[storeId] ?? 'Unknown Store';
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {}, // For ripple effect
         borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Stack(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.asset(
-                  img,
-                  width: double.infinity,
-                  height: 135,
-                  fit: BoxFit.cover,
-                ),
-              ),
-              Positioned(
-                right: 8,
-                top: 8,
-                child: Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Icon(Icons.favorite_border, size: 16),
-                ),
-              ),
-            ],
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFFF6F6F7),
+            borderRadius: BorderRadius.circular(12),
           ),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF313235),
-            ),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF313235),
-                ),
-              ),
-              Row(
+              Stack(
                 children: [
-                  const Icon(Icons.remove_red_eye, size: 16),
-                  const SizedBox(width: 4),
-                  Text(
-                    likes,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF313235),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: img.isNotEmpty
+                        ? Image.asset(
+                            img,
+                            width: double.infinity,
+                            height: 135,
+                            fit: BoxFit.cover,
+                          )
+                        : Container(
+                            width: double.infinity,
+                            height: 140,
+                            color: Colors.grey[300],
+                            child: const Icon(Icons.image_not_supported),
+                          ),
+                  ),
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Icon(Icons.favorite_border,
+                          size: 16, color: Color(0xFFF25278)),
                     ),
                   ),
                 ],
               ),
+              // const SizedBox(height: 5),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF313235),
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const Spacer(), // Use Spacer to push the bottom row down
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                      child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        storeName,
+                        style: const TextStyle(
+                            fontSize: 12, color: Color(0xFF67686B)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(Icons.favorite,
+                              size: 14, color: Color(0xFFF25278)),
+                          const SizedBox(width: 2),
+                          Text(
+                            likes,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF313235),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  )),
+                  const Icon(Icons.add_circle,
+                      size: 24, color: Color(0xFFF25278)),
+                ],
+              ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  // FLOATING BUTTON
-  Widget _buildFloatingButton() {
-    return Positioned(
-      right: 16,
-      bottom: 30,
-      child: Container(
-        height: 60,
-        width: 60,
-        decoration: BoxDecoration(
-          color: const Color(0xFFF25278),
-          borderRadius: BorderRadius.circular(40),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.12),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            )
-          ],
-        ),
-        child: const Icon(
-          Icons.brush,
-          color: Colors.white,
-          size: 28,
         ),
       ),
     );

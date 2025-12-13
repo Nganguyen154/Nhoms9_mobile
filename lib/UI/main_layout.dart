@@ -94,11 +94,11 @@ class _MainLayoutState extends State<MainLayout> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            _bottomItem(Icons.home, "Home", 0),
-            _bottomItem(Icons.grid_view, "Collection", 1),
-            _bottomItem(Icons.calendar_today, "Booking", 2),
-            _bottomItem(Icons.explore_outlined, "Discover", 3),
-            _bottomItem(Icons.person_outline, "Profile", 4),
+            Expanded(child: _bottomItem(Icons.home, "Home", 0)),
+            Expanded(child: _bottomItem(Icons.grid_view, "Collection", 1)),
+            Expanded(child: _bottomItem(Icons.calendar_today, "Booking", 2)),
+            Expanded(child: _bottomItem(Icons.explore_outlined, "Discover", 3)),
+            Expanded(child: _bottomItem(Icons.person_outline, "Profile", 4)),
           ],
         ),
       ),
@@ -114,6 +114,7 @@ class _MainLayoutState extends State<MainLayout> {
 
     return GestureDetector(
       onTap: () => setState(() => _currentIndex = index),
+      behavior: HitTestBehavior.opaque,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

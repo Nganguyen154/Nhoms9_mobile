@@ -1,5 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../detail/nail_detail_screen.dart';
 
 // ------------------ HOME SCREEN ------------------
 class HomeScreen extends StatefulWidget {
@@ -9,8 +11,13 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   String? _userName;
+  late PageController _pageController;
+  int _currentPage = 0;
+  late AnimationController _fadeAnimationController;
+  late Animation<double> _fadeAnimation;
+  late AnimationController _listAnimationController;
 
   @override
   void initState() {
@@ -19,6 +26,32 @@ class _HomeScreenState extends State<HomeScreen> {
     if (user != null) {
       _userName = user.displayName ?? user.email;
     }
+    _pageController = PageController(initialPage: 0, viewportFraction: 0.85);
+
+    _fadeAnimationController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _fadeAnimationController,
+      curve: Curves.easeIn,
+    );
+
+    _listAnimationController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1000),
+    );
+
+    _fadeAnimationController.forward();
+    _listAnimationController.forward();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _fadeAnimationController.dispose();
+    _listAnimationController.dispose();
+    super.dispose();
   }
 
   @override
@@ -40,29 +73,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(vertical: 16),
-                      child: Column(
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                          _buildTopSection(),
+                      child: FadeTransition(
+                        opacity: _fadeAnimation,
+                        child: Column(
+                            mainAxisAlignment: MainAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                            _buildTopSection(),
                       const SizedBox(height: 20),
-                            // ---------------- SPECIAL OFFERS ----------------
-                            _buildSpecialOffers(),
-                            const SizedBox(height: 20),
+                              // ---------------- SPECIAL OFFERS ----------------
+                              _buildSpecialOffers(),
+                              const SizedBox(height: 20),
 
-                            // ---------------- SERVICES GRID ----------------
-                            _buildServicesList(),
-                            const SizedBox(height: 20),
+                              // ---------------- SERVICES GRID ----------------
+                              _buildServicesList(),
+                              const SizedBox(height: 20),
 
-                            // ---------------- MOST MONTHLY ----------------
-                            _buildMostMonthly(),
-                            const SizedBox(height: 20),
+                              // ---------------- MOST MONTHLY ----------------
+                              _buildMostMonthly(),
+                              const SizedBox(height: 20),
 
-                            // ---------------- SALONS NEAR YOU ----------------
-                            _buildSalonsNearYou(),
+                              // ---------------- SALONS NEAR YOU ----------------
+                              _buildSalonsNearYou(),
 
-                            const SizedBox(height: 40),
-                          ],
+                              const SizedBox(height: 40),
+                            ],
+                        ),
                       ),
                     ),
                 ),
@@ -181,74 +217,112 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ============================================================
-  // ===================== SPECIAL OFFERS ========================
+  // ===================== SPECIAL OFFERS =======================
   // ============================================================
 
   Widget _buildSpecialOffers() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            'Special Offers',
-            style: TextStyle(
-              color: Color(0xFF313235),
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('banners').snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(child: Text('Something went wrong'));
+        }
 
-        // Horizontal Banner
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              // Banner 1 – upgraded overlay
-              _buildOfferBanner(
-                image:
-                "https://images.unsplash.com/photo-1604654894610-df63bc536371?w=500&q=80",
-                percent: "20%",
-              ),
-              const SizedBox(width: 12),
-              _buildOfferBanner(
-                image:
-                "https://images.unsplash.com/photo-1522337660859-02fbefca4702?w=500&q=80",
-                percent: "15%",
-              ),
-            ],
-          ),
-        ),
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
 
-        const SizedBox(height: 16),
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return const SizedBox.shrink(); // Or a placeholder
+        }
 
-        // Indicators
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _indicator(active: true),
-            const SizedBox(width: 8),
-            _indicator(),
-            const SizedBox(width: 8),
-            _indicator(),
-          ],
-        ),
-      ],
+        final offers = snapshot.data!.docs;
+
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    'Special Offers',
+                    style: TextStyle(
+                      color: Color(0xFF313235),
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Horizontal Banner
+                SizedBox(
+                  height: 166,
+                  child: PageView.builder(
+                    controller: _pageController,
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: offers.length,
+                    onPageChanged: (int page) {
+                      setState(() {
+                        _currentPage = page;
+                      });
+                    },
+                    itemBuilder: (context, index) {
+                      final offerData = offers[index].data() as Map<String, dynamic>;
+                      final imageUrl = offerData['image_url'] as String? ?? '';
+                      final percent = offerData['percent'] as String? ?? '0%';
+
+                      return AnimatedBuilder(
+                        animation: _pageController,
+                        builder: (context, child) {
+                          double value = 1.0;
+                          if (_pageController.position.haveDimensions) {
+                            value = (_pageController.page ?? 0) - index;
+                            value = (1 - (value.abs() * 0.3)).clamp(0.0, 1.0);
+                          }
+                          return Center(
+                            child: SizedBox(
+                              height: Curves.easeOut.transform(value) * 166,
+                              width: Curves.easeOut.transform(value) * 284,
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: _buildOfferBanner(
+                          image: imageUrl,
+                          percent: percent,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // Indicators
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(
+                    offers.length,
+                        (index) => _indicator(active: _currentPage == index),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
   // ---------------- Banner Card -------------------
   Widget _buildOfferBanner({required String image, required String percent}) {
     return Container(
-      width: 284,
-      height: 166,
+      margin: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        image: DecorationImage(image: NetworkImage(image), fit: BoxFit.cover),
+        image: DecorationImage(image: AssetImage(image), fit: BoxFit.cover),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.10),
@@ -287,7 +361,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Indicator dot
   Widget _indicator({bool active = false}) {
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      margin: const EdgeInsets.symmetric(horizontal: 4),
       width: active ? 30 : 10,
       height: 8,
       decoration: BoxDecoration(
@@ -302,6 +378,13 @@ class _HomeScreenState extends State<HomeScreen> {
   // ============================================================
 
   Widget _buildServicesList() {
+    final services = [
+      {'label': 'Nails', 'icon': Icons.spa},
+      {'label': 'Eye', 'icon': Icons.visibility},
+      {'label': 'Facial', 'icon': Icons.face},
+      {'label': 'Hair Cut', 'icon': Icons.content_cut},
+    ];
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
@@ -331,12 +414,32 @@ class _HomeScreenState extends State<HomeScreen> {
 
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _buildServiceItem('Nails', Icons.spa),
-              _buildServiceItem('Eye', Icons.visibility),
-              _buildServiceItem('Facial', Icons.face),
-              _buildServiceItem('Hair Cut', Icons.content_cut),
-            ],
+            children: List.generate(services.length, (index) {
+              final animation = Tween<double>(begin: 0.0, end: 1.0).animate(
+                CurvedAnimation(
+                  parent: _listAnimationController,
+                  curve: Interval(
+                    0.1 * index, 0.5 + 0.1 * index,
+                    curve: Curves.easeOutCubic,
+                  ),
+                ),
+              );
+
+              return AnimatedBuilder(
+                animation: _listAnimationController,
+                builder: (context, child) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: Transform.translate(
+                      offset: Offset(0.0, 50 * (1.0 - animation.value)),
+                      child: child,
+                    ),
+                  );
+                },
+                child: _buildServiceItem(
+                    services[index]['label'] as String, services[index]['icon'] as IconData),
+              );
+            }),
           ),
         ],
       ),
@@ -346,8 +449,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildServiceItem(String label, IconData icon) {
     return Column(
       children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+        Container(
           width: 70,
           height: 70,
           decoration: BoxDecoration(
@@ -400,31 +502,80 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
-
         const SizedBox(height: 12),
+        SizedBox(
+          height: 250, // Give a fixed height to the horizontal list
+          child: StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collection('nails').orderBy('likes', descending: true).snapshots(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Center(child: Text('Something went wrong'));
+              }
 
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.only(left: 16),
-          physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: [
-              _buildProductCard(
-                'Hot Style A.01',
-                'Honey Salon',
-                '6,4',
-                '7,2',
-                "https://images.unsplash.com/photo-1632922267756-9b71242b1592?w=500&q=80",
-              ),
-              const SizedBox(width: 12),
-              _buildProductCard(
-                'Nail Polish',
-                'Honey Salon',
-                '6,4',
-                '7,2',
-                "https://images.unsplash.com/photo-1519014816548-bf5fe059e98b?w=500&q=80",
-              ),
-            ],
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                return const Center(child: Text("No nails found"));
+              }
+
+              final products = snapshot.data!.docs;
+
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(left: 16),
+                physics: const BouncingScrollPhysics(),
+                child: Row(
+                  children: List.generate(products.length, (index) {
+                    final productData = products[index].data() as Map<String, dynamic>;
+                    final animation = Tween<double>(begin: 0.0, end: 1.0).animate(
+                      CurvedAnimation(
+                        parent: _listAnimationController,
+                        curve: Interval(
+                          0.4 + (0.1 * index),
+                          0.8 + (0.1 * index),
+                          curve: Curves.easeOutCubic,
+                        ),
+                      ),
+                    );
+
+                    return AnimatedBuilder(
+                      animation: _listAnimationController,
+                      builder: (context, child) {
+                        return FadeTransition(
+                          opacity: animation,
+                          child: Transform.translate(
+                            offset: Offset(50 * (1.0 - animation.value), 0.0),
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: GestureDetector(
+                        onTap: () {
+                          // TODO: Pass product data to the detail screen
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => const NailDetailScreen(),
+                            ),
+                          );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 12.0),
+                          child: _buildProductCard(
+                            name: productData['name'] ?? 'No Name',
+                            price: (productData['price'] ?? 0).toString(),
+                            likes: (productData['likes'] ?? 0).toString(),
+                            imgUrl: productData['img_url'] ?? 'assets/images/nail1.png',
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              );
+            },
           ),
         ),
       ],
@@ -433,7 +584,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---------------- PRODUCT CARD -------------------
   Widget _buildProductCard(
-      String title, String salon, String price, String oldPrice, String imgUrl) {
+      {required String name, required String price, required String likes, required String imgUrl}) {
     return Container(
       width: 168,
       padding: const EdgeInsets.all(10),
@@ -456,11 +607,19 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: Image.network(
+                child: Image.asset(
                   imgUrl,
                   width: 152,
                   height: 152,
                   fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      width: 152,
+                      height: 152,
+                      color: Colors.grey.shade200,
+                      child: const Icon(Icons.broken_image, color: Colors.grey),
+                    );
+                  },
                 ),
               ),
               Positioned(
@@ -482,46 +641,107 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 8),
 
           Text(
-            title,
+            name,
             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-          ),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                salon,
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const Text(
-                '1,9k',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
 
           const SizedBox(height: 4),
 
-          Row(
-            children: [
-              Text(
-                '\$$price',
-                style: const TextStyle(
-                  color: Color(0xFFF25278),
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
+          Text(
+            '${(int.tryParse(likes) ?? 0)} likes',
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+
+          const SizedBox(height: 5),
+
+          Text(
+            '\$$price',
+            style: const TextStyle(
+              color: Color(0xFFF25278),
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  // ---------------- SALON CARD -------------------
+  Widget _buildSalonCard({required String name, required String address, required String imgUrl}) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE0E2E5)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(16),
+            ),
+            child: Image.asset(
+              imgUrl,
+              height: 166,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) {
+                return Container(
+                  height: 166,
+                  width: double.infinity,
+                  color: Colors.grey.shade200,
+                  child: const Icon(Icons.broken_image, color: Colors.grey),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const Icon(Icons.bookmark_border, size: 22),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '\$$oldPrice',
-                style: const TextStyle(
-                  color: Colors.grey,
-                  fontSize: 12,
-                  decoration: TextDecoration.lineThrough,
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.location_on_outlined, color: Colors.grey, size: 16),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        address,
+                        style: const TextStyle(color: Colors.grey, fontSize: 14),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -532,11 +752,12 @@ class _HomeScreenState extends State<HomeScreen> {
   // ============================================================
 
   Widget _buildSalonsNearYou() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        children: [
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: const [
               Text(
@@ -557,84 +778,67 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 12),
+        StreamBuilder<QuerySnapshot>(
+          stream: FirebaseFirestore.instance.collection('stores').snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return const Center(child: Text('Something went wrong'));
+            }
 
-          const SizedBox(height: 12),
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
 
-          // Main Salon Card
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE0E2E5)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(16),
+            if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+              return const Center(child: Text("No stores found"));
+            }
+
+            final stores = snapshot.data!.docs;
+
+            return ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: stores.length,
+              itemBuilder: (context, index) {
+                final storeData = stores[index].data() as Map<String, dynamic>;
+                final animation = Tween<double>(begin: 0.0, end: 1.0).animate(
+                  CurvedAnimation(
+                    parent: _listAnimationController,
+                    curve: Interval(
+                      0.7 + (0.1 * index).clamp(0.0, 0.3), // Stagger the animation
+                      1.0,
+                      curve: Curves.easeOutCubic,
+                    ),
                   ),
-                  child: Image.network(
-                    "https://images.unsplash.com/photo-1560066984-138dadb4c035?w=500&q=80",
-                    height: 166,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
+                );
+
+                return AnimatedBuilder(
+                  animation: _listAnimationController,
+                  builder: (context, child) {
+                    return FadeTransition(
+                      opacity: animation,
+                      child: Transform.translate(
+                        offset: Offset(0.0, 50 * (1.0 - animation.value)),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: _buildSalonCard(
+                      name: storeData['name'] ?? 'No Name',
+                      address: storeData['address'] ?? 'No Address',
+                      imgUrl: storeData['img_url'] ?? 'assets/images/store1.png',
+                    ),
                   ),
-                ),
-
-                Padding(
-                  padding: const EdgeInsets.all(14.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Title + Save icon
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: const [
-                          Text(
-                            'Honey Salon - State',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Icon(Icons.bookmark_border, size: 22),
-                        ],
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      // Rating Row
-                      Row(
-                        children: [
-                          Icon(Icons.star,
-                              color: Colors.amber.shade600, size: 18),
-                          const SizedBox(width: 4),
-                          const Text('5.0/5.0 (255)',
-                              style: TextStyle(fontSize: 14)),
-                        ],
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      const Text(
-                        'Salon’s detailed address goes here',
-                        style: TextStyle(color: Colors.grey, fontSize: 14),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+                );
+              },
+            );
+          },
+        ),
+      ],
     );
   }
 }
